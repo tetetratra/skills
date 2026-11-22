@@ -92,6 +92,17 @@ description: ある特定の状況（入力・データ・状態）での処理�
 - 説明済みの処理は、項目の行やコードを再掲せず、短く参照するだけにする。
   - 同じ関数を別の場所からもう一度呼ぶ場合は、呼び出し元の項目の子に項目の行だけを置き、中身は「〜の項目と同じ処理。今回は〜になる」と1文で書く。
 
+### 変数・引数の型
+
+- 言語を問わず、コードに型が明記されていない変数の宣言・初回代入と、関数・コールバックの引数に型を添える。行末コメントに `変数名: 型名` と書き、複数ある場合はコードの並び順にカンマで区切る。コメント記法は対象言語に合わせる（例：`meta, err := m.metadata(ctx, s) // meta: *authMetadata, err: error`）。
+- 型は、実際のコード・型定義・呼び出し先の引数や戻り値の宣言から確認する。静的な型絞り込みがあれば、その位置の型を使う。今回の値だけで一般の型を置き換えない。たとえば `String?` の引数が今回は `nil` でも、型コメントは `String?` とする。
+- 今回の値や分岐は、前提や既存の説明コメントで示す。型を説明するためだけに同じ状態の説明を増やさない。
+- Union・配列・ジェネリクスなどは、既存の型定義の表記を優先し、なければ対象言語で使われる型注釈の記法に合わせる。Pythonは `str | None`・`list[User]`、RubyはRBSの `String?`・`Array[CartItem]`、JavaScriptはJSDocの `(string|null)`・`User[]` などを使う。
+- 再代入には原則として型を付けず、型が変わる場合だけ再度付ける。Goの `:=` に既存変数が混ざる場合は、新しく宣言する変数だけに付ける。
+- ループ変数・ブロック引数は、近くにある元のコレクションの型から自明なら省く。`each`・`for`・`map` などで、元の型が近くに見えない場合や、要素の型が読み取りにくい場合だけ添える。
+- コードに型が明記されている変数・引数と、`_` などの捨てる値には重ねて付けない。型を確認できない場合は推測で補わず省く。コード上で `any`・`unknown` と確認できる場合は、その型を書く。
+- 複数行の宣言・引数では、各変数・引数が書かれた行に添える。構文上難しければ、宣言直前にまとめる。行末に説明・値コメントがある場合は、それを直前の行へ移し、行末に型を書く。
+
 ### 非同期の受け渡し
 
 - 呼び出しの入れ子は直接の関数呼び出しを表す。キュー・チャネル・ネットワーク・コールバックの登録などを経由する場合、送信元が受信側の処理を直接呼んだような入れ子にしない。
@@ -218,6 +229,7 @@ end
 ### 良い例
 
 同じ注文処理を、呼び出し順に追う。前提では場面を短く示し、在庫・小計・付与率などは、それを使う箇所で説明する。
+型コメントの例では、カートを `Cart`、商品一覧を `Array[CartItem]`、金額とポイントを `Integer`、クーポンを `String?` とする。
 
 - <details>
   <summary><code>OrderService.place</code><br>在庫を確認し、支払額と付与ポイントを求めて注文を作る<br>（app/services/order_service.rb）</summary>
@@ -230,11 +242,11 @@ end
 
   # 注文する商品を確認し、支払額と付与ポイントを求めて注文を作る。
   # 注文する商品を入れたカート（cart）と、入力されたクーポン（coupon_code）を受け取る。
-  def place(cart, coupon_code)
+  def place(cart, coupon_code) # cart: Cart, coupon_code: String?
     ...
     # カートから商品一覧（cart.items）を取り出し、注文内容（items）として確認する。
     # 今回は注文数3冊（item.quantity）のノートだけが入っている。
-    items = cart.items
+    items = cart.items # items: Array[CartItem]
     items.each do |item|
       # 注文数（item.quantity）が在庫数（item.product.stock）を超えていないか確認する。
       # 今回は注文数が3冊（item.quantity）、在庫数が5冊（item.product.stock）なので、この分岐には入らない。
@@ -245,9 +257,9 @@ end
     ...
     # 支払額の計算（PriceCalculator.calculate）に、カートとクーポンを渡す。
     # クーポン（coupon_code）は未入力なので、nilのまま渡す。（↓ PriceCalculator.calculate）
-    total = PriceCalculator.new(user).calculate(cart, coupon_code)
+    total = PriceCalculator.new(user).calculate(cart, coupon_code) # total: Integer
     # 付与ポイントの計算（PointService.earn）に、支払額（total）を渡す。（↓ PointService.earn）
-    point = PointService.new(user).earn(total)
+    point = PointService.new(user).earn(total) # point: Integer
     ...
     # 計算した支払額（total）と付与ポイント（point）を使って注文を保存する（Order.create!）。
     Order.create!(..., total: total, point: point)
@@ -261,13 +273,13 @@ end
 
     ```ruby
     # カート内の商品代金から割引額を引き、支払額を返す。
-    def calculate(cart, coupon_code)
+    def calculate(cart, coupon_code) # cart: Cart, coupon_code: String?
       # 商品ごとの単価（item.product.price）に注文数（item.quantity）を掛け、合計する。
       # 今回は単価500円（item.product.price）で注文数3冊（item.quantity）なので、小計は1,500円（subtotal）となる。
-      subtotal = cart.items.sum { |item| item.product.price * item.quantity }
+      subtotal = cart.items.sum { |item| item.product.price * item.quantity } # subtotal: Integer
 
       # 割引額の計算（DiscountResolver.resolve）に、小計とクーポンを渡す。（↓ DiscountResolver.resolve）
-      discount = DiscountResolver.new(@user).resolve(subtotal, coupon_code)
+      discount = DiscountResolver.new(@user).resolve(subtotal, coupon_code) # discount: Integer
       ...
       # 小計（subtotal）から割引額（discount）を引き、支払額を求める。
       # 割引が小計を超えても負の金額を返さないよう、0と比べて大きい方を選ぶ。
@@ -284,7 +296,7 @@ end
 
       ```ruby
       # 利用者とクーポンの条件を確認し、今回の注文の割引額を返す。
-      def resolve(subtotal, coupon_code)
+      def resolve(subtotal, coupon_code) # subtotal: Integer, coupon_code: String?
         # 会員としてログインしていない利用者かどうか（@user.guest?）を調べる。
         # 今回は会員なので、この分岐へは入らない。
         if @user.guest?
@@ -314,7 +326,7 @@ end
     ```ruby
     # 支払額に応じて、今回の注文に付けるポイントを求める。
     # 価格計算から返った支払額（total）を受け取る。今回は割引がないので1,500円となる。
-    def earn(total)
+    def earn(total) # total: Integer
       # 会員としてログインしていない場合（@user.guest?）は、ポイントを付けない。
       # 今回は会員なので、この分岐へは入らない。
       if @user.guest?
